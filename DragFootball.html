@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+  <title>Drag & Shoot Futbol (Dikey)</title>
+  <style>
+    :root{
+      --ui:rgba(0,0,0,.45);
+      --txt:#fff;
+      --btn:#1ea85a;
+      --btn2:#167f44;
+      --danger:#ff5a5a;
+      --gold:#ffd166;
+    }
+    *{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+    html,body{height:100%; margin:0; background:#061b0f; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;}
+    #wrap{height:100%; display:flex; align-items:center; justify-content:center; padding:10px;}
+    #frame{
+      width:min(430px, 100%);
+      height:min(930px, 100vh - 20px);
+      aspect-ratio: 9/19.5;
+      position:relative;
+      border-radius:22px;
+      overflow:hidden;
+      background: radial-gradient(1200px 900px at 50% 20%, #1a7a3a 0%, #0b3d1d 55%, #062212 100%);
+      box-shadow: 0 18px 60px rgba(0,0,0,.55);
+      border:1px solid rgba(255,255,255,.08);
+    }
+    canvas{width:100%; height:100%; display:block;}
+    .hud{
+      position:absolute; left:12px; right:12px; top:12px;
+      display:flex; gap:10px; align-items:center; justify-content:space-between;
+      pointer-events:none;
+    }
+    .pill{
+      pointer-events:none;
+      padding:8px 10px;
+      border-radius:14px;
+      background: var(--ui);
+      color:var(--txt);
+      font-weight:600;
+      font-size:13px;
+      display:flex; gap:8px; align-items:center;
+      border:1px solid rgba(255,255,255,.10);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 10px 28px rgba(0,0,0,.25);
+      white-space:nowrap;
+    }
+    .pill b{font-size:14px;}
+    .btnRow{
+      position:absolute; right:12px; bottom:12px;
+      display:flex; flex-direction:column; gap:10px;
+      z-index:5;
+    }
+    .btn{
+      pointer-events:auto;
+      border:none;
+      border-radius:16px;
+      padding:12px 12px;
+      background:linear-gradient(180deg,var(--btn),var(--btn2));
+      color:white;
+      font-weight:800;
+      letter-spacing:.2px;
+      box-shadow: 0 12px 30px rgba(0,0,0,.35);
+      border:1px solid rgba(255,255,255,.10);
+      cursor:pointer;
+      min-width:120px;
+    }
+    .btn.secondary{
+      background: rgba(255,255,255,.10);
+      border:1px solid rgba(255,255,255,.14);
+      font-weight:750;
+    }
+    .btn.danger{ background: linear-gradient(180deg,#ff6b6b,#d94848); }
+    .btn:active{transform: translateY(1px);}
+    .overlay{
+      position:absolute; inset:0;
+      display:none;
+      align-items:center; justify-content:center;
+      background: rgba(0,0,0,.45);
+      backdrop-filter: blur(10px);
+      z-index:10;
+      padding:16px;
+    }
+    .overlay.show{display:flex;}
+    .panel{
+      width: min(380px, 100%);
+      background: rgba(10, 24, 15, .72);
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:20px;
+      padding:16px 16px 14px;
+      color:white;
+      box-shadow: 0 18px 60px rgba(0,0,0,.55);
+    }
+    .panel h1{ margin:0 0 10px; font-size:18px; letter-spacing:.2px; }
+    .panel p, .panel li{ margin:8px 0; line-height:1.35; color: rgba(255,255,255,.9); font-size:13px; }
+    .panel .row{display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;}
+    .panel .row .btn{flex:1;}
+    .field{
+      margin-top:10px;
+      padding:10px;
+      background: rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius:16px;
+    }
+    label{display:block; font-size:12px; color:rgba(255,255,255,.9); margin:10px 0 6px;}
+    select,input[type="range"]{width:100%;}
+    input[type="range"]{accent-color: var(--gold);}
+    .small{font-size:12px; opacity:.85;}
+    .toast{
+      position:absolute;
+      left:50%; transform: translateX(-50%);
+      bottom:92px;
+      padding:10px 12px;
+      background: rgba(0,0,0,.55);
+      border:1px solid rgba(255,255,255,.14);
+      color:#fff;
+      border-radius:999px;
+      font-weight:700;
+      font-size:12px;
+      display:none;
+      z-index:9;
+      backdrop-filter: blur(8px);
+      text-align:center;
+      max-width: calc(100% - 24px);
+    }
+    .toast.show{display:block;}
+    .watermark{
+      position:absolute; left:12px; bottom:12px;
+      font-size:11px; color: rgba(255,255,255,.55);
+      background: rgba(0,0,0,.25);
+      border:1px solid rgba(255,255,255,.10);
+      padding:6px 10px;
+      border-radius:999px;
+      backdrop-filter: blur(8px);
+      z-index:3;
+      pointer-events:none;
+    }
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div id="frame">
+    <canvas id="c"></canvas>
+
+    <div class="hud">
+      <div class="pill"><span>Skor</span><b id="score">0</b></div>
+      <div class="pill"><span>Seri</span><b id="streak">0</b></div>
+      <div class="pill"><span>En iyi</span><b id="best">0</b></div>
+    </div>
+
+    <div class="btnRow">
+      <button class="btn secondary" id="btnPause">Duraklat</button>
+      <button class="btn danger" id="btnMenu">Menü</button>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <div class="watermark">Drag & Shoot • Dikey</div>
+
+    <div class="overlay show" id="ovMenu">
+      <div class="panel">
+        <h1>⚽ Drag & Shoot Futbol</h1>
+        <p class="small">Topu sürükleyip bırak: yönü sen seç, çekiş mesafesi hızı belirlesin.</p>
+        <div class="row">
+          <button class="btn" id="btnStart">Oyuna Başla</button>
+          <button class="btn secondary" id="btnHow">Nasıl Oynanır</button>
+        </div>
+        <div class="field">
+          <h1 style="font-size:15px;margin:0 0 8px;">Ayarlar</h1>
+          <label>Zorluk</label>
+          <select id="difficulty">
+            <option value="kolay">Kolay</option>
+            <option value="orta" selected>Orta</option>
+            <option value="zor">Zor</option>
+          </select>
+
+          <label>Top Hızı (genel çarpan)</label>
+          <input type="range" id="speedMul" min="0.8" max="1.35" step="0.01" value="1.0"/>
+          <div class="small">İpucu: Çok geriye çekersen top çok hızlı gider; az çekersen yavaş gider.</div>
+
+          <label>Hedef boyutu</label>
+          <input type="range" id="goalSize" min="0.8" max="1.2" step="0.01" value="1.0"/>
+        </div>
+
+        <div class="row" style="margin-top:12px;">
+          <button class="btn secondary" id="btnReset">Skoru Sıfırla</button>
+          <button class="btn secondary" id="btnFullscreen">Tam Ekran</button>
+        </div>
+        <p class="small" style="margin-top:10px;">Not: En iyi skor cihazında saklanır (localStorage).</p>
+      </div>
+    </div>
+
+    <div class="overlay" id="ovHow">
+      <div class="panel">
+        <h1>🎮 Nasıl Oynanır</h1>
+        <ul>
+          <li>Alt taraftaki topu <b>parmağınla/ mouse ile tut</b> ve <b>çek</b>.</li>
+          <li>Bıraktığında top, çektiğin yönün <b>tersine</b> gider (sapan gibi).</li>
+          <li><b>Daha fazla çekiş = daha yüksek hız</b>. Çok abartırsan kontrol zorlaşır.</li>
+          <li>Kale çizgisine girmeden önce gol atmaya çalış. Kaleci ve savunma topları engel olur.</li>
+          <li>Gol olursa seri artar; kaçırırsan seri sıfırlanır.</li>
+        </ul>
+        <div class="row">
+          <button class="btn" id="btnBackMenu">Menüye Dön</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="ovPause">
+      <div class="panel">
+        <h1>⏸ Duraklatıldı</h1>
+        <p>Devam etmek için “Devam”a bas.</p>
+        <div class="row">
+          <button class="btn" id="btnResume">Devam</button>
+          <button class="btn secondary" id="btnPauseMenu">Menü</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="ovOver">
+      <div class="panel">
+        <h1>😵 Kaçırdın!</h1>
+        <p><b id="overText">Skorun: 0</b></p>
+        <p class="small">İpucu: Orta mesafe çekiş, kontrol + hız için dengeli.</p>
+        <div class="row">
+          <button class="btn" id="btnRetry">Tekrar</button>
+          <button class="btn secondary" id="btnOverMenu">Menü</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+(() => {
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const lerp=(a,b,t)=>a+(b-a)*t;
+  const rand=(a,b)=>a+Math.random()*(b-a);
+  const dist=(ax,ay,bx,by)=>Math.hypot(ax-bx,ay-by);
+  const now=()=>performance.now();
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  const V = { w: 720, h: 1560 };
+  function resize(){
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.floor(rect.width * devicePixelRatio);
+    canvas.height = Math.floor(rect.height * devicePixelRatio);
+    ctx.setTransform(canvas.width/V.w, 0, 0, canvas.height/V.h, 0, 0);
+  }
+  new ResizeObserver(resize).observe(canvas);
+  resize();
+
+  const elScore = document.getElementById('score');
+  const elStreak = document.getElementById('streak');
+  const elBest = document.getElementById('best');
+  const toast = document.getElementById('toast');
+
+  const ovMenu = document.getElementById('ovMenu');
+  const ovHow = document.getElementById('ovHow');
+  const ovPause = document.getElementById('ovPause');
+  const ovOver = document.getElementById('ovOver');
+
+  const difficultySel = document.getElementById('difficulty');
+  const speedMulRange = document.getElementById('speedMul');
+  const goalSizeRange = document.getElementById('goalSize');
+
+  const bestKey="drag_shoot_best_v1";
+  let best = +localStorage.getItem(bestKey) || 0;
+  elBest.textContent = best;
+
+  function showToast(msg, ms=1200){
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(()=>toast.classList.remove('show'), ms);
+  }
+
+  let state = "menu";
+  let score=0, streak=0;
+
+  const settings = { difficulty:"orta", speedMul:1.0, goalSize:1.0 };
+
+  const field = { top: 120, bottom: V.h - 160, left: 70, right: V.w - 70, goalY: 220 };
+
+  const ball = { x: V.w/2, y: V.h - 260, r: 34, vx:0, vy:0, spin:0, moving:false };
+
+  const goal = { x: V.w/2, y: field.goalY, w: 420, h: 54 };
+
+  const keeper = { x: V.w/2, y: field.goalY + 28, r: 34, vx:0, speed:0, dir:1 };
+
+  let defenders = [];
+  function spawnDefenders(level){
+    defenders.length = 0;
+    const d = settings.difficulty;
+    let count = (d==="kolay"?2 : d==="orta"?3 : 4);
+    count = clamp(count + Math.floor(level/6), 2, 8);
+
+    for(let i=0;i<count;i++){
+      const rr = rand(26, 34);
+      let x, y, tries=0;
+      do{
+        x = rand(field.left+rr, field.right-rr);
+        y = rand(field.goalY + 170, field.bottom - 330);
+        tries++;
+      }while(tries<50 && dist(x,y, V.w/2, field.goalY+280) < 120);
+
+      defenders.push({ x, y, r: rr, vx: rand(-40, 40), wobble: rand(0, Math.PI*2) });
+    }
+  }
+
+  let dragging=false;
+  let dragStart={x:0,y:0};
+  let dragNow={x:0,y:0};
+  let dragPower=0;
+
+  function updateHud(){
+    elScore.textContent = score;
+    elStreak.textContent = streak;
+    elBest.textContent = best;
+  }
+
+  function applySettings(){
+    settings.difficulty = difficultySel.value;
+    settings.speedMul = +speedMulRange.value;
+    settings.goalSize = +goalSizeRange.value;
+  }
+
+  function resetRound(keepScore=true){
+    ball.x = V.w/2;
+    ball.y = V.h - 260;
+    ball.vx = 0; ball.vy = 0; ball.spin = 0;
+    ball.moving = false;
+
+    if(!keepScore){ score = 0; streak = 0; }
+    updateHud();
+
+    spawnDefenders(score);
+
+    goal.w = 420 * settings.goalSize;
+    goal.h = 54;
+
+    const base = settings.difficulty==="kolay" ? 160 : settings.difficulty==="orta" ? 220 : 285;
+    keeper.speed = base + clamp(score*3.2, 0, 220);
+    keeper.x = V.w/2;
+    keeper.vx = 0;
+    keeper.dir = Math.random()<0.5 ? -1 : 1;
+  }
+
+  function startGame(){
+    applySettings();
+    score = 0; streak = 0;
+    resetRound(true);
+    state = "playing";
+    ovMenu.classList.remove('show');
+    ovHow.classList.remove('show');
+    ovOver.classList.remove('show');
+    ovPause.classList.remove('show');
+    showToast("Başla! Topu çekip bırak ⚽");
+  }
+
+  function openMenu(){
+    state = "menu";
+    ovMenu.classList.add('show');
+    ovHow.classList.remove('show');
+    ovOver.classList.remove('show');
+    ovPause.classList.remove('show');
+  }
+
+  function setPaused(p){
+    if(p){
+      if(state==="playing"){
+        state="paused";
+        ovPause.classList.add('show');
+        showToast("Duraklatıldı");
+      }
+    }else{
+      if(state==="paused"){
+        state="playing";
+        ovPause.classList.remove('show');
+        showToast("Devam!");
+      }
+    }
+  }
+
+  function gameOver(){
+    state = "over";
+    document.getElementById('overText').textContent = `Skorun: ${score} • Seri: ${streak}`;
+    ovOver.classList.add('show');
+    if(score>best){
+      best = score;
+      localStorage.setItem(bestKey, best);
+      updateHud();
+      showToast("Yeni rekor! 🏆", 1600);
+    }else{
+      showToast("Bir daha dene!", 1200);
+    }
+  }
+
+  function nextGoal(){
+    score += 1;
+    streak += 1;
+    if(score>best){
+      best = score;
+      localStorage.setItem(bestKey, best);
+    }
+    updateHud();
+    showToast(streak>=3 ? `Seri ${streak}! 🔥` : "GOOOL! ✅");
+    resetRound(true);
+  }
+
+  function missShot(){
+    streak = 0;
+    updateHud();
+    gameOver();
+  }
+
+  function shoot(dx,dy){
+    const pull = Math.hypot(dx,dy);
+    const maxPull = 260;
+    const t = clamp(pull/maxPull, 0, 1);
+
+    const base = settings.difficulty==="kolay" ? 860 : settings.difficulty==="orta" ? 940 : 1020;
+    const maxv = settings.difficulty==="kolay" ? 1320 : settings.difficulty==="orta" ? 1500 : 1700;
+
+    const speed = (lerp(base*0.35, base, Math.pow(t,0.75)) + (maxv-base)*Math.pow(t,2.2)) * settings.speedMul;
+
+    const ang = Math.atan2(-dy, -dx); // opposite
+    ball.vx = Math.cos(ang)*speed;
+    ball.vy = Math.sin(ang)*speed;
+
+    ball.spin = clamp((dx/180)*0.9, -1.2, 1.2);
+    ball.moving = true;
+
+    if(pull < 18){
+      ball.vx *= 0.15; ball.vy *= 0.15;
+    }
+  }
+
+  function collideCircle(a, b){
+    const d = dist(a.x,a.y,b.x,b.y);
+    return d < a.r + b.r;
+  }
+
+  function resolveBallVsCircle(mover, obj, bounce=0.88){
+    const nx = mover.x - obj.x;
+    const ny = mover.y - obj.y;
+    const d = Math.hypot(nx,ny) || 1;
+    const ux = nx/d, uy = ny/d;
+
+    const overlap = mover.r + obj.r - d;
+    mover.x += ux*overlap;
+    mover.y += uy*overlap;
+
+    const vn = mover.vx*ux + mover.vy*uy;
+    mover.vx = mover.vx - 2*vn*ux;
+    mover.vy = mover.vy - 2*vn*uy;
+
+    mover.vx *= bounce;
+    mover.vy *= bounce;
+
+    mover.vx += -uy * mover.spin * 40;
+    mover.vy +=  ux * mover.spin * 40;
+  }
+
+  function drawSoccerBall(x,y,r,rot=0,alpha=1){
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x,y);
+    ctx.rotate(rot);
+
+    ctx.beginPath();
+    ctx.ellipse(0, r*0.95, r*0.72, r*0.22, 0, 0, Math.PI*2);
+    ctx.fillStyle = "rgba(0,0,0,.25)";
+    ctx.fill();
+    ctx.translate(0, -r*0.12);
+
+    ctx.beginPath();
+    ctx.arc(0,0,r,0,Math.PI*2);
+    ctx.fillStyle = "#f5f5f7";
+    ctx.fill();
+
+    const grad = ctx.createRadialGradient(-r*0.3,-r*0.35, r*0.2, 0,0,r*1.2);
+    grad.addColorStop(0,"rgba(255,255,255,.85)");
+    grad.addColorStop(0.55,"rgba(255,255,255,.15)");
+    grad.addColorStop(1,"rgba(0,0,0,.18)");
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fill();
+
+    ctx.fillStyle="#111";
+    ctx.beginPath();
+    for(let i=0;i<5;i++){
+      const a = -Math.PI/2 + i*(Math.PI*2/5);
+      const px = Math.cos(a)*r*0.36;
+      const py = Math.sin(a)*r*0.36;
+      if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle="rgba(0,0,0,.55)";
+    ctx.lineWidth = Math.max(2, r*0.06);
+    ctx.lineCap="round";
+    for(let k=0;k<10;k++){
+      const a = k*(Math.PI*2/10);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a)*r*0.36, Math.sin(a)*r*0.36);
+      ctx.lineTo(Math.cos(a)*r*0.88, Math.sin(a)*r*0.88);
+      ctx.stroke();
+    }
+
+    ctx.lineWidth = Math.max(2, r*0.05);
+    ctx.strokeStyle="rgba(0,0,0,.28)";
+    ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(-r*0.28, -r*0.25, r*0.18, 0, Math.PI*2);
+    ctx.fillStyle="rgba(255,255,255,.65)";
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawPitch(){
+    ctx.fillStyle = "#0b3d1d";
+    ctx.fillRect(0,0,V.w,V.h);
+
+    ctx.fillStyle = "#0f5a29";
+    ctx.fillRect(field.left, field.top, field.right-field.left, field.bottom-field.top);
+
+    const stripeW = (field.right-field.left)/6;
+    for(let i=0;i<6;i++){
+      ctx.fillStyle = i%2 ? "rgba(255,255,255,.04)" : "rgba(0,0,0,.04)";
+      ctx.fillRect(field.left + i*stripeW, field.top, stripeW, field.bottom-field.top);
+    }
+
+    ctx.strokeStyle = "rgba(255,255,255,.75)";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(field.left, field.top, field.right-field.left, field.bottom-field.top);
+
+    const cx = V.w/2, cy = (field.top+field.bottom)/2 + 180;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 140, 0, Math.PI*2);
+    ctx.strokeStyle = "rgba(255,255,255,.35)";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(V.w/2, field.goalY+260, 190, Math.PI*1.12, Math.PI*1.88);
+    ctx.strokeStyle = "rgba(255,255,255,.35)";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(255,255,255,.6)";
+    ctx.lineWidth = 4;
+    const boxW = 520, boxH = 340;
+    ctx.strokeRect(V.w/2 - boxW/2, field.goalY+60, boxW, boxH);
+
+    ctx.strokeStyle = "rgba(255,255,255,.8)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(V.w/2 - goal.w/2, field.goalY);
+    ctx.lineTo(V.w/2 + goal.w/2, field.goalY);
+    ctx.stroke();
+
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "rgba(255,255,255,.95)";
+    ctx.beginPath();
+    ctx.moveTo(V.w/2 - goal.w/2, field.goalY);
+    ctx.lineTo(V.w/2 - goal.w/2, field.goalY + goal.h);
+    ctx.moveTo(V.w/2 + goal.w/2, field.goalY);
+    ctx.lineTo(V.w/2 + goal.w/2, field.goalY + goal.h);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(V.w/2 - goal.w/2, field.goalY);
+    ctx.lineTo(V.w/2 + goal.w/2, field.goalY);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    const nx0 = V.w/2 - goal.w/2, nx1 = V.w/2 + goal.w/2;
+    const ny0 = field.goalY, ny1 = field.goalY + goal.h + 90;
+    for(let x=nx0; x<=nx1; x+=32){
+      ctx.beginPath(); ctx.moveTo(x, ny0); ctx.lineTo(x, ny1); ctx.stroke();
+    }
+    for(let y=ny0; y<=ny1; y+=26){
+      ctx.beginPath(); ctx.moveTo(nx0, y); ctx.lineTo(nx1, y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawAim(){
+    if(!dragging || state!=="playing") return;
+    const dx = dragNow.x - dragStart.x;
+    const dy = dragNow.y - dragStart.y;
+
+    const pull = Math.hypot(dx,dy);
+    const maxPull = 260;
+    dragPower = clamp(pull/maxPull, 0, 1);
+
+    const aimX = ball.x - dx;
+    const aimY = ball.y - dy;
+
+    ctx.save();
+    ctx.globalAlpha = 0.95;
+
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255,255,255,.75)";
+    ctx.beginPath();
+    ctx.moveTo(ball.x, ball.y);
+    ctx.lineTo(aimX, aimY);
+    ctx.stroke();
+
+    const hint = dragPower;
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = hint < 0.33 ? "rgba(255,209,102,.85)" : hint < 0.75 ? "rgba(30,168,90,.85)" : "rgba(255,90,90,.9)";
+    ctx.beginPath();
+    ctx.moveTo(ball.x, ball.y);
+    ctx.lineTo(aimX, aimY);
+    ctx.stroke();
+
+    const ang = Math.atan2(aimY - ball.y, aimX - ball.x);
+    const ah = 18;
+    ctx.fillStyle = "rgba(0,0,0,.28)";
+    ctx.beginPath();
+    ctx.moveTo(aimX, aimY);
+    ctx.lineTo(aimX - Math.cos(ang-0.6)*ah, aimY - Math.sin(ang-0.6)*ah);
+    ctx.lineTo(aimX - Math.cos(ang+0.6)*ah, aimY - Math.sin(ang+0.6)*ah);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "rgba(255,255,255,.9)";
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, 58, -Math.PI/2, -Math.PI/2 + Math.PI*2*dragPower);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function toWorld(e){
+    const rect = canvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width * V.w;
+    const py = (e.clientY - rect.top) / rect.height * V.h;
+    return {x:px, y:py};
+  }
+
+  function canGrab(p){
+    if(state!=="playing") return false;
+    if(ball.moving) return false;
+    return dist(p.x,p.y, ball.x, ball.y) <= ball.r*1.35;
+  }
+
+  canvas.addEventListener('pointerdown', (e)=>{
+    if(state!=="playing") return;
+    const p = toWorld(e);
+    if(!canGrab(p)) return;
+    dragging=true;
+    dragStart = {x:p.x, y:p.y};
+    dragNow = {x:p.x, y:p.y};
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e)=>{
+    if(!dragging) return;
+    const p = toWorld(e);
+    const dx = p.x - dragStart.x;
+    const dy = p.y - dragStart.y;
+    const maxPull = 260;
+    const d = Math.hypot(dx,dy) || 1;
+    const k = d>maxPull ? maxPull/d : 1;
+    dragNow = {x: dragStart.x + dx*k, y: dragStart.y + dy*k};
+  });
+
+  function endDrag(){
+    if(!dragging) return;
+    dragging=false;
+    const dx = dragNow.x - dragStart.x;
+    const dy = dragNow.y - dragStart.y;
+    if(Math.hypot(dx,dy) < 8){
+      showToast("Biraz çekip bırak 😉", 900);
+      return;
+    }
+    shoot(dx,dy);
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', ()=> dragging=false);
+
+  document.addEventListener('touchmove', (e)=>{ if(dragging) e.preventDefault(); }, {passive:false});
+
+  document.getElementById('btnStart').onclick = startGame;
+  document.getElementById('btnHow').onclick = ()=>{ ovHow.classList.add('show'); ovMenu.classList.remove('show'); };
+  document.getElementById('btnBackMenu').onclick = ()=>{ ovHow.classList.remove('show'); ovMenu.classList.add('show'); };
+  document.getElementById('btnPause').onclick = ()=> setPaused(true);
+  document.getElementById('btnMenu').onclick = openMenu;
+  document.getElementById('btnResume').onclick = ()=> setPaused(false);
+  document.getElementById('btnPauseMenu').onclick = openMenu;
+  document.getElementById('btnRetry').onclick = ()=>{ ovOver.classList.remove('show'); startGame(); };
+  document.getElementById('btnOverMenu').onclick = openMenu;
+
+  document.getElementById('btnReset').onclick = ()=>{
+    localStorage.removeItem(bestKey);
+    best = 0; updateHud();
+    showToast("En iyi skor sıfırlandı");
+  };
+
+  document.getElementById('btnFullscreen').onclick = async ()=>{
+    try{
+      const el = document.documentElement;
+      if(!document.fullscreenElement){
+        await el.requestFullscreen();
+        showToast("Tam ekran");
+      }else{
+        await document.exitFullscreen();
+      }
+    }catch(_){
+      showToast("Tam ekran desteklenmiyor");
+    }
+  };
+
+  difficultySel.onchange = ()=>{ applySettings(); showToast(`Zorluk: ${settings.difficulty}`); };
+  speedMulRange.oninput = ()=>{ settings.speedMul = +speedMulRange.value; };
+  goalSizeRange.oninput = ()=>{ settings.goalSize = +goalSizeRange.value; };
+
+  window.addEventListener('keydown', (e)=>{
+    if(e.key==="Escape"){
+      if(state==="playing") setPaused(true);
+      else if(state==="paused") setPaused(false);
+    }
+    if(e.key.toLowerCase()==="m") openMenu();
+    if(e.key===" "){
+      if(state==="playing") setPaused(true);
+      else if(state==="paused") setPaused(false);
+    }
+  });
+
+  let tPrev = now();
+  function step(){
+    const t = now();
+    const dt = clamp((t - tPrev)/1000, 0, 0.033);
+    tPrev = t;
+    update(dt);
+    render();
+    requestAnimationFrame(step);
+  }
+
+  function update(dt){
+    if(state!=="playing") return;
+
+    const leftPost = V.w/2 - goal.w/2 + keeper.r + 6;
+    const rightPost = V.w/2 + goal.w/2 - keeper.r - 6;
+
+    if(ball.moving && ball.y < field.goalY + 520){
+      const dir = Math.sign(ball.x - keeper.x) || keeper.dir;
+      keeper.vx = lerp(keeper.vx, dir*keeper.speed, 0.09);
+    } else {
+      keeper.vx = lerp(keeper.vx, keeper.dir*keeper.speed*0.8, 0.06);
+    }
+    keeper.x += keeper.vx * dt;
+
+    if(keeper.x < leftPost){ keeper.x = leftPost; keeper.dir = 1; }
+    if(keeper.x > rightPost){ keeper.x = rightPost; keeper.dir = -1; }
+
+    for(const d of defenders){
+      d.wobble += dt;
+      const sp = settings.difficulty==="kolay" ? 40 : settings.difficulty==="orta" ? 60 : 85;
+      d.x += (Math.sin(d.wobble)*sp + d.vx)*dt*0.35;
+      d.x = clamp(d.x, field.left + d.r, field.right - d.r);
+    }
+
+    if(ball.moving){
+      ball.vx += (-ball.vy) * ball.spin * dt * 0.12;
+      ball.vy += ( ball.vx) * ball.spin * dt * 0.12;
+
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+
+      const drag = 1 - dt*(settings.difficulty==="zor" ? 0.62 : 0.55);
+      ball.vx *= drag;
+      ball.vy *= drag;
+      ball.spin *= (1 - dt*0.9);
+
+      if(ball.x < field.left + ball.r){
+        ball.x = field.left + ball.r;
+        ball.vx = -ball.vx * 0.85;
+      }
+      if(ball.x > field.right - ball.r){
+        ball.x = field.right - ball.r;
+        ball.vx = -ball.vx * 0.85;
+      }
+
+      if(ball.y > field.bottom - ball.r){ missShot(); return; }
+
+      for(const d of defenders){ if(collideCircle(ball,d)) resolveBallVsCircle(ball,d, 0.86); }
+      if(collideCircle(ball, keeper)) resolveBallVsCircle(ball, keeper, 0.82);
+
+      const inMouth = (ball.x > V.w/2 - goal.w/2 + ball.r*0.2) &&
+                      (ball.x < V.w/2 + goal.w/2 - ball.r*0.2);
+      const crossedLine = (ball.y - ball.r) <= field.goalY + 4;
+      if(crossedLine){
+        if(inMouth){ nextGoal(); return; }
+        ball.y = field.goalY + ball.r + 6;
+        ball.vy = Math.abs(ball.vy) * 0.78;
+        ball.vx *= 0.88;
+      }
+
+      const sp = Math.hypot(ball.vx, ball.vy);
+      if(sp < 140 && ball.y < field.bottom - 260){ missShot(); return; }
+    }
+  }
+
+  function render(){
+    drawPitch();
+    for(const d of defenders) drawSoccerBall(d.x,d.y,d.r, d.wobble*0.35, 1);
+    drawSoccerBall(keeper.x, keeper.y, keeper.r, (keeper.x*0.004)%Math.PI, 1);
+    const rot = (ball.x*0.01 + ball.y*0.008);
+    drawSoccerBall(ball.x, ball.y, ball.r, rot, 1);
+    drawAim();
+    if(state==="menu" || state==="paused" || state==="over"){
+      ctx.save(); ctx.fillStyle="rgba(0,0,0,.08)"; ctx.fillRect(0,0,V.w,V.h); ctx.restore();
+    }
+  }
+
+  resetRound(false);
+  updateHud();
+  requestAnimationFrame(step);
+})();
+</script>
+</body>
+</html>
